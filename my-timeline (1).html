@@ -1,0 +1,122 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>My Timeline</title>
+<meta name="claude:search" content="A dark, mobile location timeline and travel log with a map above a vertical list of stops and trips. Record with GPS or add visits by hand, then export or import the history. Similar to Google Maps Timeline.">
+<meta name="theme-color" content="#101a2e"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#101a2e;--card:#ffffff0f;--line:#ffffff22;--tx:#eef3ff;--mut:#9aa8c7;--sheet:#17233c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;--bg:#eef2fa;--card:#fff;--line:#0002;--tx:#14203a;--mut:#566381;--sheet:#fff}}
+:root[data-theme=light]{color-scheme:light;--bg:#eef2fa;--card:#fff;--line:#0002;--tx:#14203a;--mut:#566381;--sheet:#fff}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:15px/1.4 Outfit,system-ui,sans-serif;display:flex;flex-direction:column}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:8px 12px}
+select option{background:var(--sheet)}
+header{padding:8px 10px}.row{display:flex;gap:6px;align-items:center}.row>*{flex:1;min-width:0}
+.on{background:#3b82f6;color:#fff}
+.stats{text-align:center;margin-top:6px}.stats b{display:block;font-size:19px}.stats span{color:var(--mut);font-size:12px}
+#map{height:34%;min-height:170px;flex:none;background:var(--sheet);position:relative;overflow:hidden;z-index:0}
+.leaflet-pane,.leaflet-tile,.leaflet-marker-icon,.leaflet-pane>svg,.leaflet-tile-container{position:absolute;left:0;top:0}
+.leaflet-tile{width:256px;height:256px;max-width:none!important}.leaflet-overlay-pane{z-index:400}.leaflet-marker-pane{z-index:600}.leaflet-overlay-pane svg{max-width:none}
+.leaflet-control-container{position:absolute;right:2px;bottom:0;z-index:800;font-size:10px}.leaflet-control-zoom{display:none}
+.pin{width:26px;height:26px;border-radius:50%;background:#fff;color:#101a2e;font-weight:700;display:grid;place-items:center;border:3px solid #3b82f6}
+main{flex:1;overflow:auto;padding:10px}
+.stay{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;display:flex;gap:10px;backdrop-filter:blur(10px)}
+.stay>div{flex:1;min-width:0;overflow-wrap:anywhere}.n{width:28px;height:28px;border-radius:50%;background:var(--tx);color:var(--bg);display:grid;place-items:center;font-weight:700;flex:none}
+h3{margin:0;font-size:17px}small{color:var(--mut)}
+.trip{margin-left:23px;border-left:4px solid var(--c);padding:10px 0 10px 18px}.trip .row{margin-top:6px}.trip button{padding:4px}.trip button.sel{background:var(--c);color:#06101f}
+footer{display:flex;gap:8px;padding:8px 10px}footer>*{flex:1}
+dialog{background:var(--sheet);color:var(--tx);border:1px solid var(--line);border-radius:20px;width:min(94vw,420px)}
+dialog input,dialog select{width:100%;margin-top:8px}dialog .row{margin-top:8px}label{display:block;color:var(--mut);margin-top:8px}label input{margin-top:2px}
+#msg{color:#fbbf24;font-size:13px;padding:0 10px}
+</style></head><body>
+<header>
+<div class="row"><button id="y">Yesterday</button><button id="t">Today</button><input type="date" id="d" aria-label="Date"></div>
+<div class="row stats"><div><b id="s1"></b><span>Distance</span></div><div><b id="s2"></b><span>Travelling</span></div><div><b id="s3"></b><span>Stationary</span></div></div>
+</header><div id="map"></div><div id="msg" role="status"></div><main id="list"></main>
+<footer><button id="track">Start tracking</button><button id="add">Add stop</button><button id="more" style="flex:0">Data</button></footer>
+<dialog id="ed"><h3>Stop or trip</h3>
+<input id="name" placeholder="Location name"><input id="address" placeholder="Address">
+<select id="cat"><option>Home<option>Work<option>Gym<option>Cafe<option>Other</select>
+<label>Arrival<input type="datetime-local" id="arr"></label><label>Departure<input type="datetime-local" id="dep"></label>
+<select id="mode"><option value="">Transport to here: auto<option value="walk">Walking<option value="cycle">Cycling<option value="car">Driving<option value="train">Train / transit</select>
+<input id="ll" placeholder="Latitude, longitude (for the map)"><div class="row"><button id="here">Use my location</button></div>
+<div class="row"><button id="del">Delete</button><button id="cancel">Cancel</button><button id="save" class="on">Save</button></div></dialog>
+<dialog id="io"><h3>Your data</h3><div class="row"><button id="xj">Export JSON</button><button id="xc">Export CSV</button></div>
+<div class="row"><button id="imp">Import file</button><button id="clr">Remove sample</button></div><input type="file" id="file" accept=".json,.csv" hidden><div class="row"><button id="close">Close</button></div></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),KEY='timeline1';
+const M={walk:['🚶','#10b981','Walking'],cycle:['🚲','#a78bfa','Cycling'],car:['🚗','#3b82f6','Driving'],train:['🚆','#f59e0b','Train / transit']};
+const pad=n=>String(n).padStart(2,'0');
+const day=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const local=t=>day(t)+'T'+pad(new Date(t).getHours())+':'+pad(new Date(t).getMinutes());
+const clock=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+const dur=ms=>{const m=Math.max(0,Math.round(ms/6e4));return m<60?m+' min':Math.floor(m/60)+' h '+m%60+' m'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const has=p=>Number.isFinite(p.lat)&&Number.isFinite(p.lng);
+function dist(a,b){const r=Math.PI/180,x=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lng-a.lng)*r/2)**2;return 12742000*Math.asin(Math.sqrt(x))}
+const yd=new Date();yd.setDate(yd.getDate()-1);
+function sample(){const at=(h,m)=>new Date(yd).setHours(h,m,0,0);
+return [['Home','Indiranagar','Home',12.9719,77.6412,at(0,0),at(8,45)],['Office','MG Road','Work',12.9756,77.6066,at(9,15),at(18,30),'train'],['Gym','Domlur','Gym',12.961,77.6387,at(18,55),at(20,0),'car'],['Cafe','Domlur 2nd Stage','Cafe',12.9625,77.6412,at(20,6),at(20,45),'walk'],['Home','Indiranagar','Home',12.9719,77.6412,at(21,5),at(23,59),'car']].map(a=>({id:uid(),name:a[0],address:a[1],cat:a[2],lat:a[3],lng:a[4],arr:a[5],dep:a[6],mode:a[7]||'',sample:1}))}
+let db={stays:[],cur:null,path:[]},fresh=true;
+try{const r=localStorage.getItem(KEY);if(r){db=JSON.parse(r);fresh=false}}catch(e){}
+if(fresh)db.stays=sample();
+function store(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){say('Storage is full or blocked. Export your data now.')}}
+const say=s=>$('msg').textContent=s;
+let sel=day(yd),map,layer,segs={};
+if(window.L){map=L.map('map').setView([12.97,77.62],12);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:19}).addTo(map);layer=L.layerGroup().addTo(map)}
+function trip(a,b){const path=b.path?.length>1?b.path:(has(a)&&has(b)?[a,b]:[]);let d=b.dist;if(d==null)d=has(a)&&has(b)?dist(a,b)*1.25:0;
+const ms=Math.max(0,b.arr-a.dep),v=ms?d/ms*3600:0;return{path,d,ms,mode:b.mode||(v<7?'walk':v<22?'cycle':v<70?'car':'train')}}
+function render(){const s=db.stays.filter(x=>day(x.arr)===sel).sort((a,b)=>a.arr-b.arr);let D=0,T=0,S=0,h='',pts=[];segs={};layer?.clearLayers();
+s.forEach((x,i)=>{S+=x.dep-x.arr;
+if(i){const g=trip(s[i-1],x),c=M[g.mode];D+=g.d;T+=g.ms;
+if(map&&g.path.length){segs['t'+x.id]=g.path.map(p=>[p.lat,p.lng]);L.polyline(segs['t'+x.id],{color:c[1],weight:5}).addTo(layer)}
+h+=`<div class="trip" style="--c:${c[1]}" data-z="t${x.id}"><b>${esc(s[i-1].name)} → ${esc(x.name)}</b><br><small>${c[2]}, ${dur(g.ms)}, ${(g.d/1000).toFixed(1)} km${x.dist==null?' (estimated)':''}</small><div class="row">${Object.entries(M).map(([k,v])=>`<button class="${k===g.mode?'sel':''}" data-m="${k}" data-id="${x.id}" aria-label="${v[2]}">${v[0]}</button>`).join('')}</div></div>`}
+if(map&&has(x)){segs[x.id]=[[x.lat,x.lng]];pts.push([x.lat,x.lng]);L.marker([x.lat,x.lng],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[26,26]})}).addTo(layer)}
+h+=`<div class="stay" data-z="${x.id}"><span class="n">${i+1}</span><div><h3>${esc(x.name)}</h3><small>${esc(x.cat)}${x.address?', '+esc(x.address):''}</small><br>${clock(x.arr)} – ${clock(x.dep)}<br><b>${dur(x.dep-x.arr)}</b></div><button data-e="${x.id}">Edit</button></div>`});
+$('list').innerHTML=h||'<p>No stops on this day. Start tracking or tap “Add stop”.</p>';
+$('s1').textContent=(D/1000).toFixed(1)+' km';$('s2').textContent=dur(T);$('s3').textContent=dur(S);$('d').value=sel;
+$('t').className=sel===day(Date.now())?'on':'';$('y').className=sel===day(yd)?'on':'';
+if(map&&pts.length)map.fitBounds(pts,{padding:[30,30],maxZoom:16})}
+$('list').onclick=e=>{const m=e.target.closest('[data-m]'),ed=e.target.closest('[data-e]'),z=e.target.closest('[data-z]');
+if(m){db.stays.find(x=>x.id===m.dataset.id).mode=m.dataset.m;store();render()}else if(ed)open_(db.stays.find(x=>x.id===ed.dataset.e));else if(z&&segs[z.dataset.z])map.fitBounds(segs[z.dataset.z],{padding:[30,30],maxZoom:17})};
+$('t').onclick=()=>{sel=day(Date.now());render()};$('y').onclick=()=>{sel=day(yd);render()};$('d').onchange=e=>{if(e.target.value){sel=e.target.value;render()}};
+let editing,armed;
+function open_(x){editing=x;armed=0;const n=new Date(sel+'T'+local(Date.now()).slice(11)).getTime();
+for(const k of ['name','address'])$(k).value=x?.[k]||'';$('cat').value=x?.cat||'Other';$('mode').value=x?.mode||'';$('arr').value=local(x?.arr??n-36e5);$('dep').value=local(x?.dep??n);$('ll').value=x&&has(x)?x.lat+', '+x.lng:'';$('del').hidden=!x;$('del').textContent='Delete';$('ed').showModal()}
+$('add').onclick=()=>open_();$('cancel').onclick=()=>$('ed').close();
+$('save').onclick=()=>{const arr=new Date($('arr').value).getTime(),dep=new Date($('dep').value).getTime();if(!$('name').value.trim()||!(dep>=arr)){alertIn('Add a name, and a departure after arrival');return}
+const[lat,lng]=$('ll').value.split(',').map(v=>v.trim()?Number(v):NaN);const x=editing||{id:uid()};Object.assign(x,{name:$('name').value.trim(),address:$('address').value,cat:$('cat').value,mode:$('mode').value,arr,dep,lat,lng,sample:0});if(!editing)db.stays.push(x);sel=day(arr);store();$('ed').close();render()};
+function alertIn(t){$('save').textContent=t;setTimeout(()=>$('save').textContent='Save',2500)}
+$('del').onclick=()=>{if(!armed){armed=1;$('del').textContent='Tap again';return}db.stays=db.stays.filter(x=>x!==editing);if(db.cur?.id===editing.id)db.cur=null;store();$('ed').close();render()};
+const geoErr=e=>say('Location unavailable ('+(e.message||'blocked')+'). Open the downloaded file on an https site and allow location.');
+$('here').onclick=()=>navigator.geolocation.getCurrentPosition(p=>$('ll').value=p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5),e=>{$('ll').placeholder='Location unavailable here';geoErr(e)});
+let watch=null,last,timer,lock,speed=0;
+function feed(p){let c=db.cur;if(!c){db.cur={lat:p.lat,lng:p.lng,t0:p.t,t1:p.t};return store()}
+if(dist(c,p)<=100){c.t1=p.t;let x=db.stays.find(s=>s.id===c.id);
+if(x)x.dep=p.t;else if(!c.id&&c.t1-c.t0>=3e5){c.id=uid();const prev=db.stays.filter(s=>s.arr<c.t0).sort((a,b)=>b.arr-a.arr)[0];const path=db.path.concat({lat:c.lat,lng:c.lng});
+x={id:c.id,name:'Stop at '+clock(c.t0),address:'',cat:'Other',lat:c.lat,lng:c.lng,arr:c.t0,dep:p.t,mode:''};
+if(prev&&db.path.length){path.unshift({lat:prev.lat,lng:prev.lng});x.path=path;x.dist=path.slice(1).reduce((a,q,i)=>a+(has(path[i])?dist(path[i],q):0),0)}db.stays.push(x);db.path=[]}}
+else{if(c.id)db.path=[];else db.path.push({lat:c.lat,lng:c.lng});db.cur={lat:p.lat,lng:p.lng,t0:p.t,t1:p.t}}
+store();if(!$('ed').open&&sel===day(Date.now()))render()}
+$('track').onclick=async()=>{if(watch!=null){navigator.geolocation.clearWatch(watch);clearInterval(timer);lock?.release();watch=null;last=null;db.cur=null;db.path=[];store();$('track').textContent='Start tracking';$('track').className='';return say('')}
+if(!navigator.geolocation)return geoErr({});sel=day(Date.now());render();say('Tracking. Keep this page open and the screen on.');$('track').textContent='Stop tracking';$('track').className='on';
+watch=navigator.geolocation.watchPosition(q=>{if(q.coords.accuracy>80)return;last={lat:q.coords.latitude,lng:q.coords.longitude,t:Date.now()};speed=q.coords.speed||0;say('Tracking, '+(speed*3.6).toFixed(0)+' km/h. Keep the screen on.');feed(last)},geoErr,{enableHighAccuracy:true,maximumAge:5000});
+timer=setInterval(()=>{if(last&&!document.hidden&&speed<1)feed({...last,t:Date.now()})},30000);
+try{lock=await navigator.wakeLock?.request('screen')}catch(e){}};
+const cols=['id','name','address','cat','arr','dep','lat','lng','mode','dist'];
+async function save(name,data){try{const dl=window.claude?.use&&await claude.use('downloads');if(dl)return await dl.save({filename:name,data});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click()}catch(e){say('Export did not finish.')}}
+$('xj').onclick=()=>save('timeline.json',JSON.stringify({stays:db.stays},null,1));
+$('xc').onclick=()=>save('timeline.csv',[cols.join(','),...db.stays.map(x=>cols.map(k=>{let v=k==='arr'||k==='dep'?new Date(x[k]).toISOString():String(Number.isNaN(x[k])?'':x[k]??'');if(/^[=+@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'}).join(','))].join('\n'));
+function csv(t){const R=[[]];let v='',q=0;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c!=='"')v+=c;else if(t[i+1]==='"'){v+='"';i++}else q=0}else if(c==='"')q=1;else if(c===','||c==='\n'){R.at(-1).push(v);v='';if(c==='\n')R.push([])}else if(c!=='\r')v+=c}R.at(-1).push(v);const[h,...r]=R;return r.map(a=>Object.fromEntries(h.map((k,i)=>[k,a[i]])))}
+$('file').onchange=async e=>{try{const f=e.target.files[0],t=await f.text(),rows=f.name.endsWith('.csv')?csv(t):JSON.parse(t).stays;
+const num=v=>v===''||v==null?NaN:Number(v),time=v=>typeof v==='number'?v:Date.parse(v);
+const ok=rows.map(r=>{const x={...r,id:/^\w+$/.test(r.id)?r.id:uid(),arr:time(r.arr),dep:time(r.dep),lat:num(r.lat),lng:num(r.lng),mode:M[r.mode]?r.mode:''};if(Number.isFinite(num(r.dist)))x.dist=num(r.dist);else delete x.dist;if(!Array.isArray(x.path))delete x.path;return x}).filter(x=>x.name&&x.arr&&x.dep);
+const by=new Map(db.stays.map(x=>[x.id,x]));ok.forEach(x=>by.set(x.id,x));db.stays=[...by.values()];store();render();$('io').close();say('Imported '+ok.length+' stops.')}catch(err){$('io').close();say('That file could not be read. Choose an exported JSON or CSV.')}e.target.value=''};
+$('more').onclick=()=>$('io').showModal();$('close').onclick=()=>$('io').close();$('imp').onclick=()=>$('file').click();
+$('clr').onclick=()=>{db.stays=db.stays.filter(x=>!x.sample);store();render();$('io').close()};
+if(location.protocol==='https:'&&!window.claude){const l=document.createElement('link');l.rel='manifest';l.href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify({name:'My Timeline',display:'standalone',start_url:location.href,background_color:'#101a2e'}));document.head.append(l)}
+store();render();
+</script></body></html>
